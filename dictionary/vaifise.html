@@ -3,8 +3,14 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow, noarchive">
 <title>ヴェフィス語 辞書</title>
 <style>
+/* ヴェフィス文字の書体。辞書と同じリポジトリから取得する */
+@font-face{
+  font-family:"Daisevaile";
+  src:url("https://raw.githubusercontent.com/jurliyuuri/lineparine/master/fonts/daisevaile.woff") format("woff");
+  font-display:swap}
 :root{
   --ink:#1c2530; --paper:#f4f6f8; --card:#ffffff; --line:#d8dee5;
   --accent:#274c8f; --accent-bg:#e7eefb;
@@ -38,6 +44,8 @@ footer{margin-top:26px;font-size:12px;color:var(--meta)}
 #count{font-size:13px;color:var(--meta);margin:12px 2px 8px}
 .entry{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 18px;margin-bottom:10px}
 .entry h2{margin:0 0 4px;font-size:18px;font-family:"SF Mono",Consolas,monospace;color:var(--accent)}
+/* ヴェフィス語の綴り。書体を切り替えたときだけ字体が変わる */
+body.vfont .vf{font-family:"Daisevaile","SF Mono",Consolas,monospace}
 .fhit{font-size:12px;color:var(--meta);margin:0 0 6px}
 .fhit b{font-family:"SF Mono",Consolas,monospace;color:var(--accent);font-weight:600}
 .cpron{font-size:11px;color:var(--meta);font-family:"SF Mono",Consolas,monospace;font-weight:400}
@@ -112,6 +120,7 @@ table.ctab td{padding:2px 0;font-family:"SF Mono",Consolas,monospace;color:var(-
   <h1>ヴェフィス語 辞書</h1>
   <span class="stat" id="stat"></span>
 </header>
+<div id="changes" class="fallback" hidden></div>
 
 <!-- ============ 辞書 ============ -->
 <section id="sec-dic">
@@ -134,6 +143,8 @@ table.ctab td{padding:2px 0;font-family:"SF Mono",Consolas,monospace;color:var(-
       <fieldset id="extra"><legend>ほか</legend>
         <label title="活用・変化した形を入力しても、その辞書形が出るようにします"><input
           type="checkbox" id="useinfl" checked>変化形も探す</label>
+        <label title="ヴェフィス語の綴りを daisevaile の字体で表示します。字体にアクセント記号付きの字が無いため、表示は記号を外した形になります（検索の照合は元の綴りのままです）"><input
+          type="checkbox" id="usefont">ヴェフィス文字で表示</label>
       </fieldset>
     </div>
     <div id="searcherr"></div>
@@ -470,6 +481,16 @@ const esc = s => s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;
 const DEACC = {"à":"a","á":"a","ä":"a","ç":"c","è":"e","é":"e","ĕ":"e","ĥ":"h",
   "í":"i","ī":"i","ĵ":"j","ó":"o","ö":"o","ü":"u","ū":"u","ḍ":"d","ṣ":"s"};
 const deacc = s => s.replace(/[^\x00-\x7f]/g, c => DEACC[c] !== undefined ? DEACC[c] : c);
+/* 表示用。大文字にも効かせる(É→E)。検索側の deacc は索引の形を変えないため小文字だけでよい */
+const deaccUp = s => s.replace(/[^\x00-\x7f]/g, c => {
+  const d = DEACC[c.toLowerCase()];
+  return d === undefined ? c : (c === c.toLowerCase() ? d : d.toUpperCase());
+});
+/* ヴェフィス語の綴りを出すときは必ずこれを通す。
+   ヴェフィス文字表示のときは字体にアクセント記号付きの字が無いので記号を外す。
+   検索・索引・パーマリンクは元の綴り(é は é のまま)を使うので影響しない。 */
+let FONT_ON = false;
+const vf = s => '<span class="vf">' + esc(FONT_ON ? deaccUp(s) : s) + "</span>";
 
 /* ヴェフィス語の è は é に統合された(正書法改定)。辞書データが古い綴りでも
    取り込み時に é へ揃える。ただし語源行には他言語(.li 等)の語が混ざるので、
@@ -985,12 +1006,12 @@ const CONJ = (() => {
         (kind !== "adj" && kind !== "enoule" ? "・" + (code.roman === 2 ? "Ⅱ" : "Ⅰ") : "")) +
       (inferred && !irr ? "（語尾からの推定）" : "");
     let h = '<div class="conj" hidden><div class="chead">' + esc(KIND_NAME[kind]) + " — " + esc(head);
-    if (stem) h += '<span class="cstem">語幹 √' + esc(stem) + "-（語尾 -" + esc(ending) + "）</span>";
+    if (stem) h += '<span class="cstem">語幹 √' + vf(stem) + "-（語尾 -" + vf(ending) + "）</span>";
     if (codeRaw) h += '<span class="ccode">[' + esc(codeRaw) + "]</span>";
     h += "</div><table class=\"ctab\"><tbody>";
     for (const [label, forms] of rows)
       h += "<tr><th>" + esc(label) + "</th><td>" + forms.map(f =>
-        esc(f) + ' <span class="cpron">/' + esc(PRON.pron(f)) + "/</span>").join(" / ") + "</td></tr>";
+        vf(f) + ' <span class="cpron">/' + esc(PRON.pron(f)) + "/</span>").join(" / ") + "</td></tr>";
     h += "</tbody></table></div>";
     return h;
   }
@@ -1058,7 +1079,7 @@ const wordHash = h => "#w/" + encodeURIComponent(h);
 
 /* 1語の項目全体。inflIdx: 変化形で引き当てたときはその添字、それ以外は -1 */
 function entryHTML(w, hi, inflIdx) {
-  let h = '<article class="entry"><h2>' + esc(w.h);
+  let h = '<article class="entry"><h2>' + vf(w.h);
   if (w.p) h += '<span class="pron">/' + esc(w.p.join(", ")) + "/</span>";
   else {
     // 辞書に発音欄が無い語は読み規則からの生成で補う。目安である印に「?」を添える
@@ -1070,8 +1091,8 @@ function entryHTML(w, hi, inflIdx) {
        '" data-plink="' + esc(w.h) + '" title="この単語へのリンク（クリックでURL反映・コピー）">リンク</a>';
   h += "</h2>";
   if (inflIdx >= 0)                               // 変化形で引き当てたときはその旨を添える
-    h += '<div class="fhit"><b>' + esc(w.fk[inflIdx]) + '</b> <span class="cpron">/' +
-         esc(PRON.pron(w.fk[inflIdx])) + "/</span> は " + esc(w.h) + " の " +
+    h += '<div class="fhit"><b>' + vf(w.fk[inflIdx]) + '</b> <span class="cpron">/' +
+         esc(PRON.pron(w.fk[inflIdx])) + "/</span> は " + vf(w.h) + " の " +
          esc(w.fLab[inflIdx]) + "</div>";
   h += '<div class="tl">' +
        renderTranslation(w.t, hi, w.h, inflIdx >= 0 ? w.fSrc[inflIdx] : null) + "</div>";
@@ -1189,8 +1210,25 @@ function handleHash() {
   $("q").addEventListener("input", () => {
     clearTimeout(timer); timer = setTimeout(runDict, 120);
   });
-  for (const el of document.querySelectorAll('#sec-dic input[type="radio"], #sec-dic input[type="checkbox"]'))
+  for (const el of document.querySelectorAll(
+      '#sec-dic input[type="radio"], #sec-dic input[type="checkbox"]:not(#usefont)'))
     el.addEventListener("change", runDict);
+
+  /* 書体の切り替え。検索結果は変わらないので表示だけ作り直す。設定は次回にも引き継ぐ */
+  function applyFont(on) {
+    FONT_ON = on;
+    document.body.classList.toggle("vfont", on);
+    try { localStorage.setItem("vaifise-font", on ? "1" : "0"); } catch (e) {}
+    if (view.list.length) renderPage(view.page, false);
+  }
+  $("usefont").addEventListener("change", e => applyFont(e.target.checked));
+  try {
+    if (localStorage.getItem("vaifise-font") === "1") {   // 保存された設定の復元
+      $("usefont").checked = true;
+      FONT_ON = true;
+      document.body.classList.add("vfont");
+    }
+  } catch (e) { /* localStorageが使えない環境ではOFFのまま */ }
 
   $("pager").addEventListener("click", e => {
     const b = e.target.closest("button[data-page]");
@@ -1277,6 +1315,39 @@ function applyEntries(entries, sourceNote, extra) {
   if ($("q").value.trim() !== "") runDict();
 }
 
+/* 前回保存した生エントリと今回の分を見出し語ごとに比べる。同じ綴りの見出し語はまとめて1語とみなす */
+function diffEntries(oldEntries, newEntries) {
+  const group = list => {
+    const m = new Map();
+    for (const e of list) {
+      const v = JSON.stringify([e.keyword, e.translation, e.pron, e.examples]);
+      if (!m.has(e.headword)) m.set(e.headword, []);
+      m.get(e.headword).push(v);
+    }
+    for (const [k, v] of m) m.set(k, v.sort().join("\n"));
+    return m;
+  };
+  const a = group(oldEntries), b = group(newEntries);
+  const added = [], changed = [], removed = [];
+  for (const [k, v] of b) {
+    if (!a.has(k)) added.push(k);
+    else if (a.get(k) !== v) changed.push(k);
+  }
+  for (const k of a.keys()) if (!b.has(k)) removed.push(k);
+  return { added, changed, removed };
+}
+function showChanges(d) {
+  const box = $("changes");
+  const link = h => '<a href="' + esc(wordHash(h)) + '">' + esc(h) + "</a>";
+  const part = (label, list, fmt, open) => list.length ? "<details" + (open ? " open" : "") + "><summary>" +
+    label + " " + list.length + " 件</summary>" + list.map(fmt).join("、") + "</details>" : "";
+  box.hidden = d.added.length + d.changed.length + d.removed.length === 0;   // 変更が無ければ何も出さない
+  if (box.hidden) return;
+  box.innerHTML = "辞書が更新されました（前回の取得との比較）。" + part("新語", d.added, link, true) +
+    part("内容の変更", d.changed, link) + part("削除", d.removed, esc);
+  box.scrollIntoView({ block: "nearest" });
+}
+
 async function bootLive(forceNetwork) {
   const loading = $("loading"), msg = $("loadmsg"), bar = $("loadbarin"), err = $("loaderr");
   loading.hidden = false; err.innerHTML = "";
@@ -1302,6 +1373,9 @@ async function bootLive(forceNetwork) {
       reader.lastModified ? " / 辞書更新: " + reader.lastModified : "");
     loading.hidden = true;
     handleHash();
+    const prev = await cacheGet("dic");             // 上書きする前に、前回保存した辞書と比べる
+    if (prev && prev.version === CACHE_VERSION && Array.isArray(prev.entries))
+      showChanges(diffEntries(prev.entries, entries));
     cacheSet("dic", { version: CACHE_VERSION, savedAt: Date.now(),
       lastModified: reader.lastModified, entries });
   } catch (e) {
