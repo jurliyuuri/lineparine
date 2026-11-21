@@ -3,8 +3,14 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow, noarchive">
 <title>リパライン語 辞書・形態素解析</title>
 <style>
+/* デュテュスン・リパーシェ(デュテュリパ)の書体。辞書と同じリポジトリから取得する */
+@font-face{
+  font-family:"Cirlxarli";
+  src:url("https://raw.githubusercontent.com/jurliyuuri/lineparine/master/fonts/Cirlxarli.woff") format("woff");
+  font-display:swap}
 :root{
   --ink:#1c2530; --paper:#f4f6f8; --card:#ffffff; --line:#d8dee5;
   --accent:#274c8f; --accent-bg:#e7eefb;
@@ -184,6 +190,7 @@ dialog#zoom img{max-width:92vw;max-height:92vh;display:block;border-radius:10px;
   background:var(--card);cursor:pointer;color:var(--accent);margin-top:10px}
 .imgload:hover{border-color:var(--accent)}
 .imgload:disabled{opacity:.5;cursor:wait}
+body.lfont .lf{font-family:"Cirlxarli","SF Mono",Consolas,monospace}
 </style>
 </head>
 <body>
@@ -199,13 +206,13 @@ dialog#zoom img{max-width:92vw;max-height:92vh;display:block;border-radius:10px;
 </header>
 
 <nav class="tabs" role="tablist">
-  <button id="tab-dec" role="tab" aria-selected="true">形態素解析</button>
-  <button id="tab-dic" role="tab" aria-selected="false">辞書</button>
+  <button id="tab-dic" role="tab" aria-selected="true">辞書</button>
+  <button id="tab-dec" role="tab" aria-selected="false">形態素解析</button>
   <button id="tab-wdl" role="tab" aria-selected="false">Wordle</button>
 </nav>
 
 <!-- ============ 分解 ============ -->
-<section id="sec-dec" role="tabpanel">
+<section id="sec-dec" role="tabpanel" hidden>
   <div class="panel">
     <div class="inputrow">
       <input type="text" id="word" placeholder="単語を入力（空白区切りで複数可）" spellcheck="false"
@@ -227,7 +234,7 @@ dialog#zoom img{max-width:92vw;max-height:92vh;display:block;border-radius:10px;
 </section>
 
 <!-- ============ 辞書 ============ -->
-<section id="sec-dic" role="tabpanel" hidden>
+<section id="sec-dic" role="tabpanel">
   <div class="searchbar"><div class="panel">
     <input type="search" id="q" placeholder="単語を入力（インクリメンタル検索）" spellcheck="false"
       aria-label="検索語">
@@ -244,6 +251,10 @@ dialog#zoom img{max-width:92vw;max-height:92vh;display:block;border-radius:10px;
         <label><input type="radio" name="mode" value="partial">部分一致</label>
         <label><input type="radio" name="mode" value="exact">完全一致</label>
         <label><input type="radio" name="mode" value="regex">正規表現</label>
+      </fieldset>
+      <fieldset id="extra"><legend>ほか</legend>
+        <label title="リパライン語の綴りをデュテュスン・リパーシェ（デュテュリパ）の字体で表示します（fh=F, vh=V, dz=X。検索の照合はローマ字表記のままです）"><input
+          type="checkbox" id="usefont">デュテュリパで表示</label>
       </fieldset>
       <fieldset id="footopts" hidden><legend>母音</legend>
         <label>頭母音 <select id="hv"><option value="">指定なし</option>
@@ -681,6 +692,32 @@ document.getElementById("tab-wdl").addEventListener("click", () => showTab("wdl"
 const esc = s => s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")
                   .replace(/"/g,"&quot;").replace(/'/g,"&#039;");
 
+/* ==================== デュテュリパ表記 ====================
+ * デュテュスン・リパーシェ(デュテュリパ)はローマ字表記から機械的に写せる。
+ *   fh -> F, vh -> V, dz -> X。それ以外はすべて小文字。
+ * ъ は二重字化を阻む記号で、字体そのものには現れない。
+ * 例: fъh は F ではなく f と h の2字で書く(ъ自体は出力しない)。 */
+const DUT_DIGRAPH = { fh: "F", vh: "V", dz: "X" };
+function toDutyulipa(s) {
+  const low = s.toLowerCase().replace(/\u2019/g, "'");
+  let out = "";
+  for (let i = 0; i < low.length; i++) {
+    if (low[i] === "\u044a") continue;                 // ъ: 区切るだけで字にはならない
+    const d = DUT_DIGRAPH[low.slice(i, i + 2)];
+    if (d) { out += d; i++; } else out += low[i];
+  }
+  return out;
+}
+let FONT_ON = false;
+/* リパライン語の綴りを出すときはこれを通す。class="lf" が字体の適用先になる */
+const lf = s => '<span class="lf">' + lfText(s) + "</span>";
+/* 既に class="lf" を持つ要素の中身用 */
+const lfText = s => esc(FONT_ON ? toDutyulipa(s) : s);
+/* esc()済みの訳文から綴りを取り出す。綴りに現れうる実体参照は &#039; だけ */
+const unescApos = s => s.replace(/&#039;/g, "'");
+/* 訳文中でリパライン語の綴りが取り得る形(esc後) */
+const LF_TOKEN = "[a-z](?:[a-z0-9\u2019]|&#039;)*";
+
 /* ==================== 分解エンジン ==================== */
 function buildIndex(data) {
   const next = new Map();
@@ -848,16 +885,16 @@ function renderDec() {
   }
   const parseRows = parses => parses.map(p =>
     '<div class="parse">' + p.map(m =>
-      '<button class="morph m-' + m.category + '" data-lookup="' + esc(m.display) + '">' +
-      esc(m.display) + "</button>"
+      '<button class="morph lf m-' + m.category + '" data-lookup="' + esc(m.display) + '">' +
+      lfText(m.display) + "</button>"
     ).join('<span class="joint">+</span>') + "</div>").join("");
   for (const a of analysis) {
     if (a.segments) {
       // ハイフン複合語: 全体は分解せず、各セグメントを個別に分解して表示
-      html += '<div class="word-block"><div class="word-head">' + esc(a.word) +
+      html += '<div class="word-block"><div class="word-head">' + lf(a.word) +
               '<span class="count">ハイフン区切り・' + a.segments.length + '部分</span></div>';
       for (const s of a.segments) {
-        html += '<div class="seg-head">' + esc(s.text) +
+        html += '<div class="seg-head">' + lf(s.text) +
                 ' <span class="count">' + s.parses.length + ' 通り</span></div>';
         html += s.parses.length ? parseRows(s.parses)
           : '<div class="none">この部分は分解できませんでした。</div>';
@@ -865,7 +902,7 @@ function renderDec() {
       html += "</div>";
       continue;
     }
-    html += '<div class="word-block"><div class="word-head">' + esc(a.word) +
+    html += '<div class="word-block"><div class="word-head">' + lf(a.word) +
             '<span class="count">' + a.parses.length + ' 通り</span></div>';
     if (a.parses.length === 0) {
       html += '<div class="none">分解できませんでした。綴りを確認するか、「廃止された緩衝子音」を試してください。</div>';
@@ -883,6 +920,7 @@ document.getElementById("jsonmode").addEventListener("change", renderDec);
 /* ---------------- 古典韻律スキャナ（Python版の移植） ---------------- */
 const SCAN = (() => {
   const VOWELS = new Set("aiueoy");
+  const SECOND = new Set("iuy");                 // 二重母音の後半になれる母音
   const DIGRAPHS = ["rkh","ts","ch","dz","ng","fh","vh","sh","th","dh","kh","ph"];
   const SON = {};
   for (const c of "aiueoy") SON[c] = 6;
@@ -930,7 +968,9 @@ const SCAN = (() => {
         if (ph[i] === "i" && i + 1 < n && VOWELS.has(ph[i + 1])) { isNuc[i + 1] = true; i += 2; continue; }
         isNuc[i] = true;
         // y は常に単独で母音[y]を成すため二重母音の第一要素にならない
-        if (ph[i] !== "y" && i + 1 < n && (ph[i+1] === "i" || ph[i+1] === "u") && !(i + 2 < n && VOWELS.has(ph[i+2]))) { i += 2; continue; }
+        // V(r)i, V(r)u, V(r)y は一拍(werus/tes)。後ろに母音が続くときは次の音節に回す
+        const g = ph[i + 1] === "r" ? i + 2 : i + 1;
+        if (ph[i] !== "y" && g < n && SECOND.has(ph[g]) && !(g + 1 < n && VOWELS.has(ph[g + 1]))) { i = g + 1; continue; }
       }
       i++;
     }
@@ -940,13 +980,14 @@ const SCAN = (() => {
     const sylls = nuclei.map((nu, idx) => ({ nucleus: nu,
       lo: idx > 0 ? nuclei[idx - 1] + 1 : 0,
       hi: idx + 1 < nuclei.length ? nuclei[idx + 1] : n }));
+    // 上の走査で核にならなかった i/u/y(母音の前のグライドを除く)は直前の核の後半
+    const second = k => k < n && SECOND.has(ph[k]) && !isNuc[k] && !(k + 1 < n && VOWELS.has(ph[k + 1]));
     for (const s of sylls) {
       let ne = s.nucleus + 1;
-      if (ph[s.nucleus] !== "y" && ne < n && (ph[ne] === "i" || ph[ne] === "u") && !isNuc[ne] && !(ne + 1 < n && VOWELS.has(ph[ne + 1]) && ph[ne] === "i")) {
-        if (!(ne + 1 < n && VOWELS.has(ph[ne + 1]))) ne += 1;
-      }
+      if (second(ne)) ne += 1;
       let longV = false;
       if (ne < n && ph[ne] === "r") { longV = true; ne += 1; }
+      if (second(ne)) ne += 1;                       // Vri, Vru, Vry
       if (ne < n && ph[ne] === "rl") { longV = true; ph[ne] = "l"; }
       s.nuc_end = ne; s.long = longV;
     }
@@ -975,7 +1016,7 @@ const SCAN = (() => {
     return sylls.map(s => {
       const text = ph.slice(s.lo, s.hi).filter(x => x !== "'").join("");
       const closed = s.hi > s.nuc_end;
-      const diph = (s.nuc_end - s.nucleus > 1) && (ph[s.nucleus + 1] === "i" || ph[s.nucleus + 1] === "u");
+      const diph = (s.nuc_end - s.nucleus > 1) && SECOND.has(ph[s.nucleus + 1]);
       let nuc = "";
       for (let k = s.nucleus; k < s.nuc_end; k++) if (ph[k] !== "r") nuc += sound(k);
       return { text, long: s.long || diph, closed, nuc };
@@ -992,6 +1033,7 @@ const SCAN = (() => {
             sylls[0].nuc[0],                     // 頭母音
             sylls[sylls.length - 1].nuc.slice(-1)]; // 末母音
   }
+  console.assert(scan("werustes")[0] === "werus/tes" && scan("werustes")[1] === "--", "V(r)u は一拍");
   return { scan };
 })();
 
@@ -1299,6 +1341,22 @@ function renderTranslation(t, query) {
            trimmed + "</a>" + rest;
   });
   html = html.replace(/【[^】\n]{1,12}】/g, m => '<span class="pos">' + m + "</span>");
+  /* 語法欄の派生語(【品詞】に続く綴り。例: 【形容詞】fediomaen)も
+     見出し語と同じくリパライン語なので字体の適用先にする */
+  html = html.replace(
+    new RegExp('(<span class="pos">【[^】\n]*】</span>\\s*)(' + LF_TOKEN + ')', "g"),
+    (m, tag, tok) => tag + lf(unescApos(tok)));
+  /* [対義語:adioma] [類義語:pedioma,epotaima] のような関連語の並びも綴りなので
+     字体の適用先にする。語源行([2014: f ädiomä:FRE:近視])を巻き込まないよう、
+     ラベルに数字を含まず、中身が綴りの並びだけのときに限る */
+  const tokOnly = new RegExp("^\\s*" + LF_TOKEN + "\\s*$");
+  html = html.replace(/\[([^\[\]\n:：0-9]+)([:：])([^\[\]\n]+)\]/g, (m, label, colon, list) => {
+    const parts = list.split(/([,，、])/);           // 区切り文字を残したまま分ける
+    if (!parts.every((x, i) => i % 2 === 1 || tokOnly.test(x))) return m;
+    const body = parts.map((x, i) => i % 2 === 1 ? x
+      : x.replace(/^(\s*)(\S+)(\s*)$/, (mm, a, tok, b) => a + lf(unescApos(tok)) + b)).join("");
+    return "[" + label + colon + body + "]";
+  });
   html = html.replace(/\[語法\]/g, '<span class="usage">[語法]</span>');
   html = html.replace(/^(\[\d{4}[^\]\n]*\])$/gm, '<span class="ety">$1</span>');
   if (query) {
@@ -1311,7 +1369,7 @@ function renderTranslation(t, query) {
   return html;
 }
 function entryHTML(w, query) {
-  let h = '<article class="entry"><h2>' + esc(w.h);
+  let h = '<article class="entry"><h2>' + lf(w.h);
   if (w.p && w.p.length) h += '<span class="pron">/' + esc(w.p.join(", ")) + "/</span>";
   if (w.d) h += '<span class="dbadge">派生語</span>';
   if (w.f) h += '<span class="foot" title="音節と古典韻律（- 長音節 / ^ 短音節）">' +
@@ -1331,7 +1389,7 @@ function entryHTML(w, query) {
   }
   if (w.d) {
     h += '<p class="src">出典: ' + w.d.map(p =>
-      '<a data-goto="' + esc(p) + '">' + esc(p) + "</a>").join("、") +
+      '<a class="lf" data-goto="' + esc(p) + '">' + lfText(p) + "</a>").join("、") +
       " の項（語法欄から自動立項）</p>";
   }
   return h + "</article>";
@@ -1617,7 +1675,7 @@ function wordleKbd() {
 function wordleMsg(html) { document.getElementById("wmsg").innerHTML = html; }
 function wordleAnswerHTML() {
   const g = glossOf(W.answer) || "";
-  return '<span class="wans" data-lookup-w="' + esc(W.answer) + '">' + esc(W.answer) + "</span>" +
+  return '<span class="wans lf" data-lookup-w="' + esc(W.answer) + '">' + lfText(W.answer) + "</span>" +
          (g ? "（" + esc(g) + "）" : "");
 }
 function wordleKey(k) {
@@ -1815,6 +1873,25 @@ loadImagesFor = async function(headword, container, btn) {
   }
   return _origLoadImages(headword, container, btn);
 };
+
+/* ==================== 書体の切り替え ====================
+ * 表示だけを作り直す。検索・解析・パーマリンクはローマ字表記のまま動く。
+ * 設定は次回の訪問にも引き継ぐ。 */
+function applyFont(on) {
+  FONT_ON = on;
+  document.body.classList.toggle("lfont", on);
+  try { localStorage.setItem("lineparine-font", on ? "1" : "0"); } catch (e) {}
+  if (MORPHOLOGY) renderDec();
+  if (current.length) renderPage(page, false);
+}
+document.getElementById("usefont").addEventListener("change", e => applyFont(e.target.checked));
+try {
+  if (localStorage.getItem("lineparine-font") === "1") {   // 保存された設定の復元
+    document.getElementById("usefont").checked = true;
+    FONT_ON = true;
+    document.body.classList.add("lfont");
+  }
+} catch (e) { /* localStorageが使えない環境ではOFFのまま */ }
 
 bootLive(false);
 </script>
